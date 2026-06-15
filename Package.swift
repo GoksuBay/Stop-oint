@@ -31,14 +31,16 @@ let package = Package(
             ]
         ),
         .target(
-            name: "StopOintMacros",
-            dependencies: ["StopOintMacrosPlugin"]
-        ),
-        .target(
             name: "StopOint",
             dependencies: [
-                "StopOintMacros",
                 .product(name: "Moya", package: "Moya"),
+            ]
+        ),
+        .target(
+            name: "StopOintMacros",
+            dependencies: [
+                "StopOintMacrosPlugin",
+                "StopOint",
             ]
         ),
     ]

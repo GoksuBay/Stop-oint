@@ -1,6 +1,6 @@
 //
 //  StopOintCatalogRegistration.swift
-//  StopOintMacros
+//  StopOint
 //
 //  Created by Goksu Bayram on 10.06.2026.
 //

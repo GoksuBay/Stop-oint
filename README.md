@@ -19,7 +19,7 @@
 - **Network blocking** — Disabled endpoints are rejected before the request is sent
 - **Floating debug button** — Draggable overlay button (non-production builds only)
 - **Search** — Filter endpoints by name, path, method, or category
-- **Swift Macro** — `@StopOintCatalog` auto-generates sample values and catalog metadata from your Moya-style API enums
+- **Two integration styles** — Use the optional `@StopOintCatalog` Swift macro, *or* stay fully macro-free with a build-time code generator (CI-friendly, no macro trust prompt)
 - **Persistent state** — Toggle and button position survive app restarts via `UserDefaults`
 
 ---
@@ -42,12 +42,14 @@ Add the local package (or remote URL when published) to your Xcode project:
 Packages/Stop-oint
 ```
 
-Link both products to your app target:
+Link the product(s) you need to your app target:
 
-| Product | Purpose |
-|---------|---------|
-| `StopOint` | Runtime library (UI, catalog, store) |
-| `StopOintMacros` | Compile-time macro (`@StopOintCatalog`) |
+| Product | Purpose | Required? |
+|---------|---------|-----------|
+| `StopOint` | Runtime library (UI, catalog, store, protocols) | Always |
+| `StopOintMacros` | Optional compile-time macro (`@StopOintCatalog`) | Only for the macro integration style |
+
+`StopOint` is self-contained: it owns the `StopOintCatalogProvider` / `StopOintIdentifiable` protocols, so you can integrate **without** linking `StopOintMacros` at all (see [Macro-free integration](#macro-free-integration-recommended-for-ci)).
 
 > **Note:** The package folder is named `Stop-oint`, but Swift module names are `StopOint` and `StopOintMacros` (identifiers cannot contain hyphens).
 
@@ -56,6 +58,10 @@ Link both products to your app target:
 ## Quick Start
 
 ### 1. Annotate API enums
+
+Pick **one** of the two integration styles below.
+
+**a) Macro style** (link `StopOintMacros`):
 
 ```swift
 import StopOintMacros
@@ -69,7 +75,20 @@ enum HomeApi: BaseTargetType {
 }
 ```
 
-The macro generates `StopOintCatalogProvider` conformance with `endpointDisplayName` and `endpointSamples`.
+**b) Macro-free style** (link only `StopOint`) — mark the enum with a comment that the generator reads:
+
+```swift
+import Moya
+
+// stopoint:catalog "Home"
+enum HomeApi: BaseTargetType {
+    case getList
+    case getPhoto
+    // ...
+}
+```
+
+Either way the result is the same: a `StopOintCatalogProvider` conformance with `endpointDisplayName` and `endpointSamples`. The macro-free style is described in [Macro-free integration](#macro-free-integration-recommended-for-ci).
 
 ### 2. Bridge your target type
 
@@ -138,9 +157,55 @@ StopOintOverlayManager.shared.installIfNeeded(in: windowScene)
 StopOintOverlayManager.shared.hide()
 ```
 
+Both the macro and the generator use `.stopointSample` as the placeholder for
+non-primitive associated values (see `StopOintSampleConvertible`).
+
 ---
 
-The macro uses `.stopointSample` as a placeholder for non-primitive types.
+## Macro-free integration (recommended for CI)
+
+Swift macros require Xcode's *Trust & Enable* approval the first time they expand,
+which cannot be clicked in headless CI ("*Macro … must be enabled before it can be
+used*"). To avoid this entirely, skip `@StopOintCatalog` and generate the
+conformances at build time instead.
+
+**1. Mark each API enum** with a comment marker instead of the macro:
+
+```swift
+// stopoint:catalog "Home"
+enum HomeApi: BaseTargetType { ... }
+```
+
+**2. Add the generator script** (`Scripts/generate-stopoint-catalog.py`, shipped in
+this repo). It scans your sources for `// stopoint:catalog "…"` markers and writes a
+single `StopOintGenerated.swift` containing the `StopOintCatalogProvider`
+conformances plus a `StopOintGenerated.registerAll()` entry point.
+
+```bash
+python3 Scripts/generate-stopoint-catalog.py [SOURCE_DIR] [OUTPUT_FILE]
+```
+
+**3. Run it from a Run Script build phase** placed *before* "Compile Sources":
+
+```sh
+python3 "${SRCROOT}/Scripts/generate-stopoint-catalog.py"
+```
+
+**4. Register from your bootstrap** using the generated entry point:
+
+```swift
+import StopOint
+
+enum StopOintBootstrap {
+    static func configure() {
+        StopOintConfiguration.isEnabled = { /* non-prod only */ true }
+        StopOintGenerated.registerAll()
+    }
+}
+```
+
+With this style the app links only `StopOint` — `StopOintMacros` and the macro
+plugin are never part of the app's dependency graph, so there is no trust prompt.
 
 ---
 
@@ -148,12 +213,15 @@ The macro uses `.stopointSample` as a placeholder for non-primitive types.
 
 ```
 Stop-oint/
-├── StopOint/              # Runtime library
-│   ├── StopOintCatalog    # Registration & category building
-│   ├── StopOintStore      # Persisted disabled endpoint IDs
+├── StopOint/              # Self-contained runtime library
+│   ├── StopOintProtocols          # StopOintCatalogProvider / StopOintIdentifiable
+│   ├── StopOintCatalog            # Registration & category building
+│   ├── StopOintCatalogRegistration
+│   ├── StopOintStore              # Persisted disabled endpoint IDs
 │   ├── StopOintConfiguration
-│   └── UI/                # Floating button, list, overlay window
-├── StopOintMacros/        # Public macro & protocols
+│   ├── StopOintSampleConvertible
+│   └── UI/                        # Floating button, list, overlay window
+├── StopOintMacros/        # Optional macro; depends on & re-exports StopOint
 └── StopOintMacrosPlugin/  # Macro implementation
 ```
 
