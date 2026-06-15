@@ -176,20 +176,32 @@ conformances at build time instead.
 enum HomeApi: BaseTargetType { ... }
 ```
 
-**2. Add the generator script** (`Scripts/generate-stopoint-catalog.py`, shipped in
-this repo). It scans your sources for `// stopoint:catalog "…"` markers and writes a
-single `StopOintGenerated.swift` containing the `StopOintCatalogProvider`
-conformances plus a `StopOintGenerated.registerAll()` entry point.
+**2. Use the bundled generator.** The script
+`Scripts/generate-stopoint-catalog.py` ships **inside this package**, so you don't
+copy it into your app — the build reads it straight from the resolved SPM checkout.
+It scans a source directory for `// stopoint:catalog "…"` markers and writes a single
+`StopOintGenerated.swift` containing the `StopOintCatalogProvider` conformances plus
+a `StopOintGenerated.registerAll()` entry point.
 
 ```bash
-python3 Scripts/generate-stopoint-catalog.py [SOURCE_DIR] [OUTPUT_FILE]
+python3 generate-stopoint-catalog.py <SOURCE_DIR> [OUTPUT_FILE]
+# or via environment: STOPOINT_SOURCE_DIR / STOPOINT_OUTPUT_FILE
 ```
 
-**3. Run it from a Run Script build phase** placed *before* "Compile Sources":
+**3. Run it from a Run Script build phase** placed *before* "Compile Sources". The
+phase locates the script in the SPM checkout and points it at your app's sources:
 
 ```sh
-python3 "${SRCROOT}/Scripts/generate-stopoint-catalog.py"
+CHECKOUTS="${BUILD_DIR%/Build/*}/SourcePackages/checkouts"
+SCRIPT="$CHECKOUTS/Stop-oint/Scripts/generate-stopoint-catalog.py"
+[ -f "$SCRIPT" ] || SCRIPT=$(ls "$CHECKOUTS"/*/Scripts/generate-stopoint-catalog.py 2>/dev/null | head -n 1)
+[ -f "$SCRIPT" ] || { echo "warning: Stop-oint generator not found; skipping"; exit 0; }
+python3 "$SCRIPT" "${SRCROOT}/YourApp" "${SRCROOT}/YourApp/Generated/StopOintGenerated.swift"
 ```
+
+> Commit the generated `StopOintGenerated.swift` once so the project still builds
+> before the first script run (e.g. on a clean checkout where packages resolve after
+> the phase list is read).
 
 **4. Register from your bootstrap** using the generated entry point:
 
